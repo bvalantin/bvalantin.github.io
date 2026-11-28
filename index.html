@@ -24,6 +24,12 @@
       margin-bottom: 5px;
       color: #FFD700;
     }
+    #nowPlayingInfo {
+      font-size: 0.75em;
+      margin: 0 0 5px 0;
+      color: #FFFFFF;
+      word-wrap: break-word;
+    }
     #station-list {
       list-style: none;
       padding: 0;
@@ -87,7 +93,8 @@
   </style>
 </head>
 <body>
-  <p id="metadataMessage">Radio France player v1.8: </p>
+  <p id="metadataMessage">Radio France player v1.9: </p>
+  <p id="nowPlayingInfo"></p>
   <div id="list-nav-buttons">
     <button id="upBtn" onclick="moveHighlight('up')">Up</button>
     <button id="downBtn" onclick="moveHighlight('down')">Down</button>
@@ -376,11 +383,129 @@
             updateHighlight();
         }
         document.getElementById('metadataMessage').textContent = `Now playing: ${radiotitle}`;
+        startNowPlaying(station);
         updateMediaSessionMetadata(radiotitle, "Radio France", "Live Stream", "https://www.logotheque-vectorielle.fr/wp-content/uploads/2023/11/logo-vectorielle-radio-france.jpg");
         currentPlayingStationGlobalIndex = globalIndex;
         playPauseButton.textContent = "Pause (0)";
       }
     }
+
+    // ---- Now playing info (song / programme) from Radio France livemeta ----
+    // Plain ES5 + XMLHttpRequest on purpose, for the Nokia 6300 4G browser.
+    // Stations not listed here simply show no extra info.
+    var nowPlayingIds = {
+      'france-inter': 1,
+      'franceinfo': 2,
+      'france-culture': 5,
+      'fip': 7,
+      'fip-rock-new': 64,
+      'fip-jazz': 65,
+      'fip-groove': 66,
+      'fip-monde': 69,
+      'fip-nouveautes': 70,
+      'fip-reggae': 71,
+      'fip-electro': 74,
+      'fip-metal': 77
+    };
+    var NOW_PLAYING_STREAM_DELAY = 20; // seconds the HLS audio runs behind the live info
+    var nowPlayingTimer = null;
+    var nowPlayingXhr = null;
+    var nowPlayingStationId = null;
+    var nowPlayingLastText = '';
+    var nowPlayingEl = document.getElementById('nowPlayingInfo');
+
+    function stopNowPlaying() {
+      if (nowPlayingTimer) { clearTimeout(nowPlayingTimer); nowPlayingTimer = null; }
+      if (nowPlayingXhr) { try { nowPlayingXhr.abort(); } catch (e) {} nowPlayingXhr = null; }
+    }
+
+    function startNowPlaying(station) {
+      stopNowPlaying();
+      if (nowPlayingStationId !== station.id) {
+        nowPlayingEl.textContent = '';
+        nowPlayingLastText = '';
+      }
+      nowPlayingStationId = station.id;
+      if (nowPlayingIds[station.id]) {
+        fetchNowPlaying(station.id);
+      }
+    }
+
+    function scheduleNowPlaying(stationId, seconds) {
+      if (seconds < 15) seconds = 15;
+      if (seconds > 300) seconds = 300;
+      nowPlayingTimer = setTimeout(function () {
+        nowPlayingTimer = null;
+        fetchNowPlaying(stationId);
+      }, seconds * 1000);
+    }
+
+    function cleanLine(s) {
+      if (!s) return '';
+      s = String(s).replace(/^\s+|\s+$/g, '');
+      if (s === 'Le direct') return '';
+      return s;
+    }
+
+    function fetchNowPlaying(stationId) {
+      if (stationId !== nowPlayingStationId) return;
+      var xhr = new XMLHttpRequest();
+      nowPlayingXhr = xhr;
+      var player = (stationId.indexOf('fip') === 0) ? 'fip_player' : 'inter_player';
+      xhr.open('GET', 'https://api.radiofrance.fr/livemeta/live/' + nowPlayingIds[stationId] + '/' + player, true);
+      xhr.timeout = 10000;
+      xhr.onload = function () {
+        nowPlayingXhr = null;
+        if (stationId !== nowPlayingStationId) return;
+        var delay = 60;
+        try {
+          var data = JSON.parse(xhr.responseText);
+          var now = data && data.now;
+          if (now) {
+            var lines = [];
+            var a = cleanLine(now.firstLine), b = cleanLine(now.secondLine), c = cleanLine(now.thirdLine);
+            // FIP-style stations put the station name in firstLine: skip it
+            if (a && !/^fip/i.test(a)) lines.push(a);
+            if (b) lines.push(b);
+            if (c) lines.push(c);
+            var text = lines.join(' - ');
+            if (text && text !== nowPlayingLastText) {
+              nowPlayingLastText = text;
+              var d = new Date();
+              var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+              nowPlayingEl.textContent = hhmm + ' ' + text;
+              logEvent('now_playing', { station: stationId, info: text });
+              try {
+                if ('mediaSession' in navigator && navigator.mediaSession.metadata) {
+                  navigator.mediaSession.metadata.title = text;
+                }
+              } catch (e) {}
+            }
+            if (now.endTime) {
+              delay = now.endTime - Date.now() / 1000 + NOW_PLAYING_STREAM_DELAY;
+            }
+          }
+        } catch (e) {
+          logEvent('now_playing_error', { station: stationId, error: String(e) });
+        }
+        scheduleNowPlaying(stationId, delay);
+      };
+      xhr.onerror = xhr.ontimeout = function () {
+        nowPlayingXhr = null;
+        if (stationId !== nowPlayingStationId) return;
+        scheduleNowPlaying(stationId, 90);
+      };
+      xhr.send();
+    }
+
+    // Pause = stop asking (saves data); play = pick up again
+    video.addEventListener('pause', function () { stopNowPlaying(); });
+    video.addEventListener('play', function () {
+      if (nowPlayingStationId && !nowPlayingTimer && !nowPlayingXhr && nowPlayingIds[nowPlayingStationId]) {
+        fetchNowPlaying(nowPlayingStationId);
+      }
+    });
+    // ---- end now playing ----
 
     renderStationsForPage(currentPage);
     video.addEventListener('play', () => {
