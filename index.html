@@ -46,6 +46,11 @@
       color: #FFFFFF;
       word-wrap: break-word;
     }
+    #keyHints {
+      font-size: 0.7em;
+      color: #FFD700;
+      margin: 3px 0 0 0;
+    }
     #songListBox {
       background-color: #5A1060;
       border-radius: 4px;
@@ -132,24 +137,34 @@
 </head>
 <body>
   <div id="banner">
-    <p id="metadataMessage">Radio France player v2.0: </p>
+    <p id="metadataMessage">Radio France player v2.1: </p>
     <p id="nowPlayingInfo"></p>
+    <p id="keyHints">Up(2) Down(8) <span id="hintPlay">Play(0)</span> <span id="hintLog">Log(5)</span></p>
   </div>
   <div id="bannerSpacer"></div>
-  <div id="list-nav-buttons">
-    <button id="upBtn" onclick="moveHighlight('up')">Up</button>
-    <button id="downBtn" onclick="moveHighlight('down')">Down</button>
+  <!-- Old on-screen buttons: kept but hidden, because the script still refers to them.
+       The steering wheel and keypad do NOT use these buttons (they use key presses). -->
+  <div id="hiddenControls" style="display: none;">
+    <div id="list-nav-buttons">
+      <button id="upBtn" onclick="moveHighlight('up')">Up</button>
+      <button id="downBtn" onclick="moveHighlight('down')">Down</button>
+    </div>
+    <div id="page-nav-buttons">
+      <button id="prevPageBtn" onclick="goToPreviousPage()">&lt; Previous Page (4)</button>
+      <button id="nextPageBtn" onclick="goToNextPage()">Next Page (6) &gt;</button>
+    </div>
+    <button id="playPauseButton" onclick="handlePlayPauseClick()">Play (0)</button>
   </div>
-  <ul id="station-list"></ul>
-  <div id="page-nav-buttons">
-    <button id="prevPageBtn" onclick="goToPreviousPage()">&lt; Previous Page (4)</button>
-    <button id="nextPageBtn" onclick="goToNextPage()">Next Page (6) &gt;</button>
+  <!-- Main screen: all stations in one list -->
+  <div id="mainView">
+    <ul id="station-list"></ul>
   </div>
-  <button id="playPauseButton" onclick="handlePlayPauseClick()">Play (0)</button>
-  <button id="exportLogs" onclick="exportLogs()">Export Logs</button>
-  <div id="songListBox">
-    <p id="songListTitle">Recent songs (newest first)</p>
-    <div id="songList"></div>
+  <!-- Log screen: opened/closed with key 5 -->
+  <div id="logView" style="display: none;">
+    <div id="songListBox">
+      <p id="songListTitle">Recent songs (newest first)</p>
+      <div id="songList"></div>
+    </div>
   </div>
   <video id="my-video" controls playsinline></video>
 
@@ -195,19 +210,19 @@
       { id: 'france-inter', name: 'France Inter', url: 'https://stream.radiofrance.fr/franceinter/franceinter.m3u8?id=radiofranceBose', page: 0, cue: 'France Inter cue.mp3' },
       { id: 'franceinfo', name: 'Franceinfo', url: 'https://stream.radiofrance.fr/franceinfo/franceinfo.m3u8?id=radiofranceBose', page: 0, cue: 'France info cue.mp3' },
       { id: 'france-culture', name: 'France Culture', url: 'https://stream.radiofrance.fr/franceculture/franceculture.m3u8?id=radiofranceBose', page: 0, cue: 'France culture cue.mp3' },
-      { id: 'la-musique-d-inter', name: 'La Musique d\'Inter', url: 'https://stream.radiofrance.fr/franceinterlamusiqueinter/franceinterlamusiqueinter.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip', name: 'FIP', url: 'https://stream.radiofrance.fr/fip/fip.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-rock-new', name: 'FIP Rock', url: 'https://stream.radiofrance.fr/fiprock/fiprock.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-jazz', name: 'FIP Jazz', url: 'https://stream.radiofrance.fr/fipjazz/fipjazz.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-groove', name: 'FIP Groove', url: 'https://stream.radiofrance.fr/fipgroove/fipgroove.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-monde', name: 'FIP Monde', url: 'https://stream.radiofrance.fr/fipworld/fipworld.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-nouveautes', name: 'FIP Nouveautés', url: 'https://stream.radiofrance.fr/fipnouveautes/fipnouveautes.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-reggae', name: 'FIP Reggae', url: 'https://stream.radiofrance.fr/fipreggae/fipreggae.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-electro', name: 'FIP Electro', url: 'https://stream.radiofrance.fr/fipelectro/fipelectro.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-metal', name: 'FIP Metal', url: 'https://stream.radiofrance.fr/fipmetal/fipmetal.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-pop', name: 'FIP Pop', url: 'https://stream.radiofrance.fr/fippop/fippop.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-hiphop', name: 'FIP Hip Hop', url: 'https://stream.radiofrance.fr/fiphiphop/fiphiphop.m3u8?id=radiofranceBose', page: 1 },
-      { id: 'fip-sacre-francais', name: 'FIP Sacré Français', url: 'https://stream.radiofrance.fr/fipsacrefrancais/fipsacrefrancais.m3u8?id=radiofranceBose', page: 1 }
+      { id: 'la-musique-d-inter', name: 'La Musique d\'Inter', url: 'https://stream.radiofrance.fr/franceinterlamusiqueinter/franceinterlamusiqueinter.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip', name: 'FIP', url: 'https://stream.radiofrance.fr/fip/fip.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-rock-new', name: 'FIP Rock', url: 'https://stream.radiofrance.fr/fiprock/fiprock.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-jazz', name: 'FIP Jazz', url: 'https://stream.radiofrance.fr/fipjazz/fipjazz.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-groove', name: 'FIP Groove', url: 'https://stream.radiofrance.fr/fipgroove/fipgroove.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-monde', name: 'FIP Monde', url: 'https://stream.radiofrance.fr/fipworld/fipworld.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-nouveautes', name: 'FIP Nouveautés', url: 'https://stream.radiofrance.fr/fipnouveautes/fipnouveautes.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-reggae', name: 'FIP Reggae', url: 'https://stream.radiofrance.fr/fipreggae/fipreggae.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-electro', name: 'FIP Electro', url: 'https://stream.radiofrance.fr/fipelectro/fipelectro.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-metal', name: 'FIP Metal', url: 'https://stream.radiofrance.fr/fipmetal/fipmetal.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-pop', name: 'FIP Pop', url: 'https://stream.radiofrance.fr/fippop/fippop.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-hiphop', name: 'FIP Hip Hop', url: 'https://stream.radiofrance.fr/fiphiphop/fiphiphop.m3u8?id=radiofranceBose', page: 0 },
+      { id: 'fip-sacre-francais', name: 'FIP Sacré Français', url: 'https://stream.radiofrance.fr/fipsacrefrancais/fipsacrefrancais.m3u8?id=radiofranceBose', page: 0 }
     ];
     let currentPage = 0;
     const maxPage = Math.max(...allStations.map(s => s.page));
@@ -357,6 +372,7 @@
     }
 
     function goToNextPage() {
+      if (maxPage === 0) return; // single list: keys 4/6 do nothing
       if (currentPage < maxPage) {
         currentPage++;
         highlightedStationIndexOnPage = 0;
@@ -369,6 +385,7 @@
     }
 
     function goToPreviousPage() {
+      if (maxPage === 0) return; // single list: keys 4/6 do nothing
       if (currentPage > 0) {
         currentPage--;
         highlightedStationIndexOnPage = 0;
@@ -595,6 +612,33 @@
     window.addEventListener('resize', fitBanner);
     renderSongs();
     fitBanner();
+
+    // ---- Key 5: switch between the station list and the song log ----
+    // (separate listener, the original key handler above is unchanged)
+    var mainViewEl = document.getElementById('mainView');
+    var logViewEl = document.getElementById('logView');
+    var hintLogEl = document.getElementById('hintLog');
+    var hintPlayEl = document.getElementById('hintPlay');
+    function toggleLogView() {
+      if (logViewEl.style.display === 'none') {
+        mainViewEl.style.display = 'none';
+        logViewEl.style.display = 'block';
+        hintLogEl.textContent = 'Radios(5)';
+        window.scrollTo(0, 0);
+      } else {
+        logViewEl.style.display = 'none';
+        mainViewEl.style.display = 'block';
+        hintLogEl.textContent = 'Log(5)';
+        updateHighlight(); // scroll back to the station that is playing
+      }
+      fitBanner();
+    }
+    document.addEventListener('keydown', function (event) {
+      if (event.key === '5') toggleLogView();
+    });
+    // Banner hint shows what key 0 will do
+    video.addEventListener('play', function () { hintPlayEl.textContent = 'Pause(0)'; fitBanner(); });
+    video.addEventListener('pause', function () { hintPlayEl.textContent = 'Play(0)'; fitBanner(); });
 
     // Pause = stop asking (saves data); play = pick up again
     video.addEventListener('pause', function () { stopNowPlaying(); });
