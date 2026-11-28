@@ -19,16 +19,54 @@
       color: #FFFFFF;
       overflow-x: hidden;
     }
+    /* Banner fixed at the top of the screen */
+    #banner {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      background-color: #5A1060;
+      border-bottom: 2px solid #FFD700;
+      padding: 4px 5px;
+    }
+    #bannerSpacer {
+      height: 50px;
+    }
     #metadataMessage {
       font-size: 0.8em;
-      margin-bottom: 5px;
+      margin: 0 0 2px 0;
       color: #FFD700;
     }
     #nowPlayingInfo {
-      font-size: 0.75em;
-      margin: 0 0 5px 0;
+      font-size: 1.2em;
+      font-weight: bold;
+      line-height: 1.2;
+      margin: 0;
       color: #FFFFFF;
       word-wrap: break-word;
+    }
+    #songListBox {
+      background-color: #5A1060;
+      border-radius: 4px;
+      padding: 5px;
+      margin-top: 10px;
+      word-wrap: break-word;
+    }
+    #songListTitle {
+      font-size: 0.8em;
+      color: #FFD700;
+      margin: 0 0 5px 0;
+    }
+    #songList p {
+      font-size: 1em;
+      margin: 0 0 6px 0;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #9A2CA0;
+    }
+    #songList span {
+      color: #FFD700;
+      font-size: 0.85em;
     }
     #station-list {
       list-style: none;
@@ -93,8 +131,11 @@
   </style>
 </head>
 <body>
-  <p id="metadataMessage">Radio France player v1.9: </p>
-  <p id="nowPlayingInfo"></p>
+  <div id="banner">
+    <p id="metadataMessage">Radio France player v2.0: </p>
+    <p id="nowPlayingInfo"></p>
+  </div>
+  <div id="bannerSpacer"></div>
   <div id="list-nav-buttons">
     <button id="upBtn" onclick="moveHighlight('up')">Up</button>
     <button id="downBtn" onclick="moveHighlight('down')">Down</button>
@@ -106,6 +147,10 @@
   </div>
   <button id="playPauseButton" onclick="handlePlayPauseClick()">Play (0)</button>
   <button id="exportLogs" onclick="exportLogs()">Export Logs</button>
+  <div id="songListBox">
+    <p id="songListTitle">Recent songs (newest first)</p>
+    <div id="songList"></div>
+  </div>
   <video id="my-video" controls playsinline></video>
 
   <script>
@@ -120,7 +165,9 @@
         details: details,
       };
       streamLog.push(logEntry);
-      localStorage.setItem('streamLog', JSON.stringify(streamLog));
+      // Keep only the newest 1000 entries so phone storage never fills up
+      if (streamLog.length > 1000) streamLog.splice(0, streamLog.length - 1000);
+      try { localStorage.setItem('streamLog', JSON.stringify(streamLog)); } catch (e) {}
       console.log(logEntry);
     }
 
@@ -258,7 +305,7 @@
         visibleLinks.forEach((link, index) => {
             if (index === highlightedStationIndexOnPage) {
                 link.classList.add('highlighted');
-                link.scrollIntoView();
+                link.scrollIntoView(false); // false = align to bottom, so the fixed banner never hides it
             } else {
                 link.classList.remove('highlighted');
             }
@@ -425,6 +472,7 @@
         nowPlayingEl.textContent = '';
         nowPlayingLastText = '';
       }
+      fitBanner();
       nowPlayingStationId = station.id;
       if (nowPlayingIds[station.id]) {
         fetchNowPlaying(station.id);
@@ -473,8 +521,10 @@
               nowPlayingLastText = text;
               var d = new Date();
               var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-              nowPlayingEl.textContent = hhmm + ' ' + text;
+              nowPlayingEl.textContent = text;
+              fitBanner();
               logEvent('now_playing', { station: stationId, info: text });
+              addSong(hhmm, stationId, text);
               try {
                 if ('mediaSession' in navigator && navigator.mediaSession.metadata) {
                   navigator.mediaSession.metadata.title = text;
@@ -497,6 +547,54 @@
       };
       xhr.send();
     }
+
+    // ---- Recent songs list (plain text on the page, kept on the phone) ----
+    var songLog = [];
+    try { songLog = JSON.parse(localStorage.getItem('songLog')) || []; } catch (e) { songLog = []; }
+    var songListEl = document.getElementById('songList');
+
+    function stationName(stationId) {
+      for (var i = 0; i < allStations.length; i++) {
+        if (allStations[i].id === stationId) return allStations[i].name;
+      }
+      return stationId;
+    }
+
+    function addSong(hhmm, stationId, text) {
+      var d = new Date();
+      var day = ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2);
+      songLog.push({ when: day + ' ' + hhmm, station: stationName(stationId), info: text });
+      if (songLog.length > 50) songLog.splice(0, songLog.length - 50);
+      try { localStorage.setItem('songLog', JSON.stringify(songLog)); } catch (e) {}
+      renderSongs();
+    }
+
+    function renderSongs() {
+      songListEl.innerHTML = '';
+      if (songLog.length === 0) {
+        songListEl.textContent = 'Nothing yet.';
+        return;
+      }
+      for (var i = songLog.length - 1; i >= 0; i--) {
+        var p = document.createElement('p');
+        var span = document.createElement('span');
+        span.textContent = songLog[i].when + ' ' + songLog[i].station;
+        p.appendChild(span);
+        p.appendChild(document.createElement('br'));
+        p.appendChild(document.createTextNode(songLog[i].info));
+        songListEl.appendChild(p);
+      }
+    }
+
+    // Keep the space under the fixed banner equal to the banner's height
+    var bannerEl = document.getElementById('banner');
+    var bannerSpacerEl = document.getElementById('bannerSpacer');
+    function fitBanner() {
+      bannerSpacerEl.style.height = (bannerEl.offsetHeight + 5) + 'px';
+    }
+    window.addEventListener('resize', fitBanner);
+    renderSongs();
+    fitBanner();
 
     // Pause = stop asking (saves data); play = pick up again
     video.addEventListener('pause', function () { stopNowPlaying(); });
