@@ -137,7 +137,7 @@
 </head>
 <body>
   <div id="banner">
-    <p id="metadataMessage">Radio France player v2.2: </p>
+    <p id="metadataMessage">Radio France player v2.3: </p>
     <p id="nowPlayingInfo"></p>
     <p id="keyHints">Up(2) Down(8) <span id="hintPlay">Play(0)</span> <span id="hintLog">Log(5)</span></p>
   </div>
@@ -594,9 +594,22 @@
     try { syncQueue = JSON.parse(localStorage.getItem('syncQueue')) || []; } catch (e) { syncQueue = []; }
     var syncBusy = false;
 
+    // Which device is playing, worked out from the browser's identity string
+    function deviceName() {
+      var ua = navigator.userAgent || '';
+      var m = ua.match(/\(Mobile; ([^;)]+)/); // KaiOS phones put the model here, e.g. "Nokia 6300 4G"
+      if (/KAIOS/i.test(ua)) return m ? m[1] : 'KaiOS phone';
+      if (/Android/.test(ua)) return 'Android';
+      if (/iPhone|iPad/.test(ua)) return 'iPhone/iPad';
+      if (/Windows/.test(ua)) return 'Windows PC';
+      if (/Mac OS X/.test(ua)) return 'Mac';
+      if (/Linux/.test(ua)) return 'Linux PC';
+      return 'Unknown device';
+    }
+
     function queueSongForNas(d, hhmm, station, text) {
       var date = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-      syncQueue.push(date + ' ' + hhmm + ' | ' + station + ' | ' + text);
+      syncQueue.push(date + ' ' + hhmm + ' | ' + deviceName() + ' | ' + station + ' | ' + text);
       if (syncQueue.length > 100) syncQueue.splice(0, syncQueue.length - 100);
       try { localStorage.setItem('syncQueue', JSON.stringify(syncQueue)); } catch (e) {}
       flushSyncQueue();
