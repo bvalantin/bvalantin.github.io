@@ -137,7 +137,7 @@
 </head>
 <body>
   <div id="banner">
-    <p id="metadataMessage">Radio France player v2.1: </p>
+    <p id="metadataMessage">Radio France player v2.2: </p>
     <p id="nowPlayingInfo"></p>
     <p id="keyHints">Up(2) Down(8) <span id="hintPlay">Play(0)</span> <span id="hintLog">Log(5)</span></p>
   </div>
@@ -584,7 +584,42 @@
       if (songLog.length > 50) songLog.splice(0, songLog.length - 50);
       try { localStorage.setItem('songLog', JSON.stringify(songLog)); } catch (e) {}
       renderSongs();
+      queueSongForNas(d, hhmm, stationName(stationId), text);
     }
+
+    // ---- Send each song to the ntfy.sh relay, where the NAS script collects it ----
+    // Songs wait in a queue on the phone if there is no signal, and are sent later.
+    var SYNC_URL = 'https://ntfy.sh/bv-radio-fad68d27619b5a6b';
+    var syncQueue = [];
+    try { syncQueue = JSON.parse(localStorage.getItem('syncQueue')) || []; } catch (e) { syncQueue = []; }
+    var syncBusy = false;
+
+    function queueSongForNas(d, hhmm, station, text) {
+      var date = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      syncQueue.push(date + ' ' + hhmm + ' | ' + station + ' | ' + text);
+      if (syncQueue.length > 100) syncQueue.splice(0, syncQueue.length - 100);
+      try { localStorage.setItem('syncQueue', JSON.stringify(syncQueue)); } catch (e) {}
+      flushSyncQueue();
+    }
+
+    function flushSyncQueue() {
+      if (syncBusy || syncQueue.length === 0) return;
+      syncBusy = true;
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', SYNC_URL, true);
+      xhr.timeout = 10000;
+      xhr.onload = function () {
+        syncBusy = false;
+        if (xhr.status === 200) {
+          syncQueue.shift();
+          try { localStorage.setItem('syncQueue', JSON.stringify(syncQueue)); } catch (e) {}
+          setTimeout(flushSyncQueue, 1000); // next one, gently
+        }
+      };
+      xhr.onerror = xhr.ontimeout = function () { syncBusy = false; }; // try again with the next song
+      xhr.send(syncQueue[0]);
+    }
+    setTimeout(flushSyncQueue, 5000); // send anything left over from last time
 
     function renderSongs() {
       songListEl.innerHTML = '';
