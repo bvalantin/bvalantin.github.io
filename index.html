@@ -51,6 +51,22 @@
       color: #FFD700;
       margin: 3px 0 0 0;
     }
+    #btnTestBox {
+      background-color: #2A0830;
+      border: 1px solid #FFD700;
+      border-radius: 4px;
+      padding: 5px;
+      margin-top: 5px;
+      font-size: 0.8em;
+      word-wrap: break-word;
+    }
+    #btnTestTitle {
+      color: #FFD700;
+      margin: 0 0 4px 0;
+    }
+    #btnTestList p {
+      margin: 0 0 3px 0;
+    }
     #songListBox {
       background-color: #5A1060;
       border-radius: 4px;
@@ -68,6 +84,14 @@
       margin: 0 0 6px 0;
       padding-bottom: 4px;
       border-bottom: 1px solid #9A2CA0;
+    }
+    #songList p.liked {
+      background-color: #7A1A50;
+      border-left: 4px solid #FFD700;
+      padding-left: 4px;
+    }
+    #songList b {
+      color: #FFD700;
     }
     #songList span {
       color: #FFD700;
@@ -137,9 +161,9 @@
 </head>
 <body>
   <div id="banner">
-    <p id="metadataMessage">Radio France player v2.3: </p>
+    <p id="metadataMessage">Radio France player v2.6: </p>
     <p id="nowPlayingInfo"></p>
-    <p id="keyHints">Up(2) Down(8) <span id="hintPlay">Play(0)</span> <span id="hintLog">Log(5)</span></p>
+    <p id="keyHints">Up(2) Down(8) <span id="hintPlay">Play(0)</span> <span id="hintLike">Like(1)</span> <span id="hintLog">Log(5)</span></p>
   </div>
   <div id="bannerSpacer"></div>
   <!-- Old on-screen buttons: kept but hidden, because the script still refers to them.
@@ -161,6 +185,10 @@
   </div>
   <!-- Log screen: opened/closed with key 5 -->
   <div id="logView" style="display: none;">
+    <div id="btnTestBox">
+      <p id="btnTestTitle">Button test (newest first)</p>
+      <div id="btnTestList"></div>
+    </div>
     <div id="songListBox">
       <p id="songListTitle">Recent songs (newest first)</p>
       <div id="songList"></div>
@@ -268,6 +296,10 @@
         if (event.key === '8' || event.key === 'ArrowDown' || event.key === 'MediaTrackNext') {
             playNextStation();
         }
+        // Like: keypad 1, or the Play button of a Bluetooth remote (car steering wheel)
+        if (event.key === '1' || event.key === 'MediaPlayPause' || event.key === 'MediaPlay' || event.key === 'MediaPause') {
+            likeCurrentSong(event.key === '1' ? 'key 1' : 'bluetooth ' + event.key);
+        }
         if (event.key === '4' || event.key === 'ArrowLeft') {
             goToPreviousPage();
         }
@@ -286,13 +318,12 @@
             { src: artwork, sizes: '512x512', type: 'image/png' }
           ]
         });
+        // Bluetooth Play/Pause button = Like the current song (keypad 0 is still play/pause)
         navigator.mediaSession.setActionHandler('play', () => {
-          video.play();
-          playPauseButton.textContent = "Pause (0)";
+          likeCurrentSong('bluetooth play');
         });
         navigator.mediaSession.setActionHandler('pause', () => {
-          video.pause();
-          playPauseButton.textContent = "Play (0)";
+          likeCurrentSong('bluetooth pause');
         });
         navigator.mediaSession.setActionHandler('nexttrack', playNextStation);
         navigator.mediaSession.setActionHandler('previoustrack', playPreviousStation);
@@ -469,7 +500,11 @@
       'fip-nouveautes': 70,
       'fip-reggae': 71,
       'fip-electro': 74,
-      'fip-metal': 77
+      'fip-metal': 77,
+      'fip-pop': 78,
+      'fip-hiphop': 95,
+      'fip-sacre-francais': 96,
+      'la-musique-d-inter': 1101
     };
     var NOW_PLAYING_STREAM_DELAY = 20; // seconds the HLS audio runs behind the live info
     var nowPlayingTimer = null;
@@ -516,7 +551,9 @@
       if (stationId !== nowPlayingStationId) return;
       var xhr = new XMLHttpRequest();
       nowPlayingXhr = xhr;
-      var player = (stationId.indexOf('fip') === 0) ? 'fip_player' : 'inter_player';
+      // News/talk stations use the 'inter' format, music stations the 'fip' format
+      var talk = (stationId === 'france-inter' || stationId === 'franceinfo' || stationId === 'france-culture');
+      var player = talk ? 'inter_player' : 'fip_player';
       xhr.open('GET', 'https://api.radiofrance.fr/livemeta/live/' + nowPlayingIds[stationId] + '/' + player, true);
       xhr.timeout = 10000;
       xhr.onload = function () {
@@ -530,7 +567,8 @@
             var lines = [];
             var a = cleanLine(now.firstLine), b = cleanLine(now.secondLine), c = cleanLine(now.thirdLine);
             // FIP-style stations put the station name in firstLine: skip it
-            if (a && !/^fip/i.test(a)) lines.push(a);
+            // Music stations put the station name first (e.g. "FIP Pop", "La musique d'Inter"): skip it
+            if (a && !/^fip/i.test(a) && !(b && c)) lines.push(a);
             if (b) lines.push(b);
             if (c) lines.push(c);
             var text = lines.join(' - ');
@@ -644,6 +682,12 @@
         var p = document.createElement('p');
         var span = document.createElement('span');
         span.textContent = songLog[i].when + ' ' + songLog[i].station;
+        if (songLog[i].liked) {
+          p.className = 'liked';
+          var b = document.createElement('b');
+          b.textContent = 'LIKED ';
+          p.appendChild(b);
+        }
         p.appendChild(span);
         p.appendChild(document.createElement('br'));
         p.appendChild(document.createTextNode(songLog[i].info));
@@ -687,6 +731,100 @@
     // Banner hint shows what key 0 will do
     video.addEventListener('play', function () { hintPlayEl.textContent = 'Pause(0)'; fitBanner(); });
     video.addEventListener('pause', function () { hintPlayEl.textContent = 'Play(0)'; fitBanner(); });
+
+    // ---- Like the current song (keypad 1 or Bluetooth Play button) ----
+    var lastLikeTime = 0;
+    var likeResumeUntil = 0;
+    var hintLikeEl = document.getElementById('hintLike');
+    var likeHintTimer = null;
+
+    function showLikeHint(text) {
+      hintLikeEl.textContent = text;
+      if (likeHintTimer) clearTimeout(likeHintTimer);
+      likeHintTimer = setTimeout(function () { hintLikeEl.textContent = 'Like(1)'; fitBanner(); }, 4000);
+      fitBanner();
+    }
+
+    function likeCurrentSong(source) {
+      var now = Date.now();
+      if (now - lastLikeTime < 2000) return; // one press can arrive twice (key + media button)
+      lastLikeTime = now;
+      // If the phone itself pauses the audio because of the Bluetooth button, start it again
+      if (source !== 'key 1') likeResumeUntil = now + 2000;
+      if (!nowPlayingLastText || !nowPlayingStationId) {
+        showLikeHint('Nothing to like');
+        return;
+      }
+      var station = stationName(nowPlayingStationId);
+      var entry = null;
+      for (var i = songLog.length - 1; i >= 0; i--) {
+        if (songLog[i].station === station && songLog[i].info === nowPlayingLastText) { entry = songLog[i]; break; }
+      }
+      if (entry && entry.liked) { showLikeHint('Already liked'); return; }
+      if (!entry) {
+        var d0 = new Date();
+        entry = { when: ('0' + d0.getDate()).slice(-2) + '/' + ('0' + (d0.getMonth() + 1)).slice(-2) + ' ' +
+                        ('0' + d0.getHours()).slice(-2) + ':' + ('0' + d0.getMinutes()).slice(-2),
+                  station: station, info: nowPlayingLastText };
+        songLog.push(entry);
+      }
+      entry.liked = true;
+      try { localStorage.setItem('songLog', JSON.stringify(songLog)); } catch (e) {}
+      renderSongs();
+      logEvent('like', { station: nowPlayingStationId, info: nowPlayingLastText, source: source });
+      var d = new Date();
+      var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      queueSongForNas(d, hhmm, station, nowPlayingLastText + ' | LIKE');
+      showLikeHint('LIKED!');
+    }
+
+    video.addEventListener('pause', function () {
+      if (Date.now() < likeResumeUntil) {
+        likeResumeUntil = 0;
+        video.play();
+      }
+    });
+
+    // ---- Button test: shows what the car's buttons send to the phone ----
+    // Records every key the page receives, and every pause/play of the audio,
+    // marking whether a key press or tap on the page caused it.
+    var btnTest = [];
+    try { btnTest = JSON.parse(localStorage.getItem('btnTest')) || []; } catch (e) { btnTest = []; }
+    var btnTestEl = document.getElementById('btnTestList');
+    var lastPageAction = 0;
+
+    function addBtnTest(text) {
+      var d = new Date();
+      var t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+      btnTest.push(t + ' ' + text);
+      if (btnTest.length > 15) btnTest.splice(0, btnTest.length - 15);
+      try { localStorage.setItem('btnTest', JSON.stringify(btnTest)); } catch (e) {}
+      renderBtnTest();
+    }
+    function renderBtnTest() {
+      btnTestEl.innerHTML = '';
+      if (btnTest.length === 0) {
+        btnTestEl.textContent = 'Nothing yet. Press the car Play button, then 5.';
+        return;
+      }
+      for (var i = btnTest.length - 1; i >= 0; i--) {
+        var p = document.createElement('p');
+        p.textContent = btnTest[i];
+        btnTestEl.appendChild(p);
+      }
+    }
+    document.addEventListener('keydown', function (event) {
+      lastPageAction = Date.now();
+      addBtnTest('key ' + event.key + ' (code ' + (event.code || '-') + ', ' + event.keyCode + ')');
+    });
+    document.addEventListener('click', function () { lastPageAction = Date.now(); });
+    video.addEventListener('pause', function () {
+      addBtnTest('audio paused - ' + (Date.now() - lastPageAction < 6000 ? 'by a key/tap' : 'NOT by a key'));
+    });
+    video.addEventListener('play', function () {
+      addBtnTest('audio playing - ' + (Date.now() - lastPageAction < 6000 ? 'by a key/tap' : 'NOT by a key'));
+    });
+    renderBtnTest();
 
     // Pause = stop asking (saves data); play = pick up again
     video.addEventListener('pause', function () { stopNowPlaying(); });
